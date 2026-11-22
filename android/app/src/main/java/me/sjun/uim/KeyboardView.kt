@@ -59,25 +59,47 @@ class KeyboardView(
     private var rects: List<List<RectF>> = emptyList()
 
     /** The navigation bar's share of our window (edge-to-edge, Android 15+): keys stay clear of it. */
-    private var insetBottom = 0
+    private var insetBottom = navBarHeight()
     private var insetLeft = 0
     private var insetRight = 0
 
+    private val navBarHeight get() = navBarHeight()
+    private fun navBarHeight(): Int {
+        @SuppressLint("DiscouragedApi", "InternalInsetResource")
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id != 0) resources.getDimensionPixelSize(id) else (48 * resources.displayMetrics.density).toInt()
+    }
+
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
-        val (l, r, b) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val i = insets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
-            Triple(i.left, i.right, i.bottom)
-        } else {
-            @Suppress("DEPRECATION")
-            Triple(insets.systemWindowInsetLeft, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
-        }
-        if (l != insetLeft || r != insetRight || b != insetBottom) {
-            insetLeft = l; insetRight = r; insetBottom = b
+        if (takeInsets(insets)) {
             requestLayout()
             layoutKeys(width)
             invalidate()
         }
         return insets
+    }
+
+    /**
+     * Reads the nav bar / cutout insets; true if they changed. The IME window is created hidden and
+     * the nav bar counts as invisible while it animates in, so `getInsets` can say 0 and no later
+     * dispatch may correct it: the keys then sit under the nav bar. Ignore visibility instead.
+     */
+    private fun takeInsets(insets: WindowInsets?): Boolean {
+        insets ?: return false
+        val (l, r, b0) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+            val cut = insets.getInsets(WindowInsets.Type.displayCutout())
+            Triple(maxOf(nav.left, cut.left), maxOf(nav.right, cut.right), maxOf(nav.bottom, cut.bottom))
+        } else {
+            @Suppress("DEPRECATION")
+            Triple(insets.systemWindowInsetLeft, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+        }
+        // Some apps (e.g. Google) report a 0 bottom inset while the nav bar still covers us:
+        // always reserve at least the system's nav bar height at the bottom.
+        val b = maxOf(b0, navBarHeight)
+        if (l == insetLeft && r == insetRight && b == insetBottom) return false
+        insetLeft = l; insetRight = r; insetBottom = b
+        return true
     }
 
     private class Touch(val row: Int, val col: Int, val x0: Float, val y0: Float) {
@@ -95,21 +117,46 @@ class KeyboardView(
     private var repeating: Runnable? = null
 
     fun refresh() {
+        if (isAttachedToWindow) {
+            requestApplyInsets()
+            if (takeInsets(rootWindowInsets)) requestLayout()
+        }
         layoutKeys(width)
         invalidate()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
+        // Re-read on every measure: a dispatch missed (or consumed above us) mustn't stick.
+        if (takeInsets(rootWindowInsets)) layoutKeys(width)
         val h = (6 * rowHeight + gap).toInt() + insetBottom
         setMeasuredDimension(w, h)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = layoutKeys(w)
 
+    /**
+     * Insets can change with no dispatch reaching us (consumed by the IME's own frames) and with no
+     * re-measure either (same measure spec, so `measure` is served from cache). Check before every
+     * frame: on a change, skip that frame and lay out again, so keys never draw under the nav bar.
+     */
+    private val insetWatch = android.view.ViewTreeObserver.OnPreDrawListener {
+        if (!takeInsets(rootWindowInsets)) return@OnPreDrawListener true
+        requestLayout()
+        layoutKeys(width)
+        invalidate()
+        false
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        viewTreeObserver.addOnPreDrawListener(insetWatch)
         requestApplyInsets()
+    }
+
+    override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(insetWatch)
+        super.onDetachedFromWindow()
     }
 
     /** Keys at their place on the 13u grid: x from the running sum of widths, so columns line up. */

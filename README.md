@@ -22,6 +22,10 @@ Shared on every layout: a top bar (Copy, Paste, candidate bar, Backspace), a sym
 bottom row of mode keys. The bottom row is a setting, with idempotent and cycle variants
 (SPEC §1.2).
 
+**Touch biases.** On the narrow English and Korean layouts, a key n-gram model trained on bada's
+corpora gives the likely next keys a larger touch area (SPEC §1.3). In simulation this halves key
+errors in English and cuts them by about a third in Korean.
+
 **Japanese conversion.** The candidate bar offers kanji conversions of the composition, from a
 Viterbi converter over [Mozc](https://github.com/google/mozc)'s open dictionary.
 
@@ -31,7 +35,7 @@ Viterbi converter over [Mozc](https://github.com/google/mozc)'s open dictionary.
 |---|---|
 | `engine/` | The Rust engine: modes, layouts, composition, kana-kanji conversion. C ABI in `include/uim.h`. All behavior lives here. |
 | `android/` | The Android shell: draws what the engine describes and sends back (row, key, direction). See [android/README.md](android/README.md). |
-| `tools/` | Data builder for the kanji converter (`kanji/`). |
+| `tools/` | Data builders: the kanji converter (`kanji/`) and the key models (`keyprob/`, from `../bada`). |
 | `layouts.html` | Interactive layout drafts. |
 
 Korean composition comes from [jis-korean](https://github.com/team-mirae/jis-korean), which must
@@ -58,6 +62,7 @@ The code is MIT-licensed (see [LICENSE](LICENSE)). The data in `engine/data` has
 | File | Source | Terms |
 |---|---|---|
 | `kanji.bin` | Mozc's open dictionary (IPAdic, Okinawa dictionary, Google's additions), rebuilt by `tools/kanji/build_kanji.py` | [LICENSE-mozc.txt](engine/data/LICENSE-mozc.txt) |
+| `en-keys.bin`, `ko-keys.bin` | Key n-gram counts from bada's corpora (Leipzig, Tatoeba, 17 U.S.C., bada's Korean word counts), built by `tools/keyprob/build.py` | [LICENSE-corpora.txt](engine/data/LICENSE-corpora.txt) |
 
 ## Status
 

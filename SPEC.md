@@ -2,7 +2,7 @@
 
 A touch keyboard for English, Korean and Japanese in one IME. Android first.
 
-Status: **draft v0.16** (2026-12-02: v0.16 drops EN predictive and the E key, and redesigns EN narrow and KO narrow as tap-only 10 × 4 grids (§3.2, §4.2); earlier: v0.2 adds EN narrow and the 10 × 4 symbol layer; v0.3 adds the reserved E key and makes K and J 1.5u; v0.4 drops the 13th number-row key from EN wide and KO wide so their key area is a straight 12 × 4 grid; v0.5 designs KO narrow as an 8 × 4 grid of equal keys with flick vowels, and adds flick as KO narrow's exception to Principle 1; v0.6 adds Hi (F6), Ka (F7) and a っ key to JA wide, making it a 13 × 4 grid; v0.7 designs JA narrow as a 5 × 4 flick layout after Gboard; v0.8 replaces J with ひ and カ script modes, makes K 1u, and turns JA wide's Hi / Ka into the same mode keys; v0.9 adds four alternative bottom rows as a setting, relabels the Korean mode key K as 한, and drops Shift+Z = F10 in KO wide; v0.10 drafts EN predictive as a 24-key sound layout; v0.11 adds its consonant-flick variant as a setting; v0.12 adds QWERTY groups as a second EN predictive candidate; v0.13 adds a near-exact third candidate with a capitalize-previous-word key; v0.14 adds a 20-key fourth candidate with only the rare letters grouped, its groups chosen by search as ZQP XJK VBY; v0.15 makes that layout EN predictive (§3.3) and keeps the others as alternatives considered (§3.4)). Items marked **[decide]** are not settled. Where this spec gives
+Status: **draft v0.17** (2026-12-02: v0.17 adds touch biases from key n-gram models (§1.3); v0.16 drops EN predictive and the E key, and redesigns EN narrow and KO narrow as tap-only 10 × 4 grids (§3.2, §4.2); earlier: v0.2 adds EN narrow and the 10 × 4 symbol layer; v0.3 adds the reserved E key and makes K and J 1.5u; v0.4 drops the 13th number-row key from EN wide and KO wide so their key area is a straight 12 × 4 grid; v0.5 designs KO narrow as an 8 × 4 grid of equal keys with flick vowels, and adds flick as KO narrow's exception to Principle 1; v0.6 adds Hi (F6), Ka (F7) and a っ key to JA wide, making it a 13 × 4 grid; v0.7 designs JA narrow as a 5 × 4 flick layout after Gboard; v0.8 replaces J with ひ and カ script modes, makes K 1u, and turns JA wide's Hi / Ka into the same mode keys; v0.9 adds four alternative bottom rows as a setting, relabels the Korean mode key K as 한, and drops Shift+Z = F10 in KO wide; v0.10 drafts EN predictive as a 24-key sound layout; v0.11 adds its consonant-flick variant as a setting; v0.12 adds QWERTY groups as a second EN predictive candidate; v0.13 adds a near-exact third candidate with a capitalize-previous-word key; v0.14 adds a 20-key fourth candidate with only the rare letters grouped, its groups chosen by search as ZQP XJK VBY; v0.15 makes that layout EN predictive (§3.3) and keeps the others as alternatives considered (§3.4)). Items marked **[decide]** are not settled. Where this spec gives
 a default, implement the default and say so; don't guess silently.
 
 ---
@@ -130,6 +130,30 @@ the same in both.
 - The A / a toggle-when-already-there rule applies to the cycle rows only. On the idempotent
   rows, A and a stay latched as in §1.1.
 - Stepping between ひ and カ doesn't flush (§1.1). Every other step flushes, as any mode switch does.
+
+### 1.3 Touch biases (EN narrow, KO narrow)
+
+Keys stay drawn the same size, but a **likely next key gets more of the touch area** and an
+unlikely one less (the invisible resizing of iOS's keyboard).
+
+- **Model.** A key n-gram model per layout over the keys typed since the word began: EN over
+  `a–z , . ? !` (order 6), KO over KO narrow's 37 jamo keys (order 5), with interpolated
+  Witten-Bell smoothing. Trained by `tools/keyprob/build.py` on bada's corpora
+  (`data/LICENSE-corpora.txt`); built into the engine (`data/{en,ko}-keys.bin`).
+- **Bias.** After every key the engine gives each modelled key `bias = ln P(key) − ln P(likeliest
+  key)`, clamped to [−4, 0]. Other keys (digits, the MO key, KO's `, . ?`, mode and function keys)
+  have none.
+- **Hit.** The shell finds the key as before (§1). If that key has a bias, the touch goes instead
+  to the biased key with the best `−(dx/w)² − (dy/h)² + β·bias`, where dx, dy are from the key's
+  centre and w, h the key pitch. **β = 0.15**: a border moves at most 0.3 of a key, so a touch
+  within 0.2 of a key's centre always gets that key.
+- **The word so far** grows with each modelled key, loses one on Backspace (in KO only while a
+  syllable is being composed), and is cleared by any other key, a mode switch, a candidate, a
+  caret drag or a flush.
+- **JA narrow** has no biases: its flicks already give every kana a big key.
+- `engine/examples/touch_eval.rs` simulates touches scattered around the intended key on held-out
+  words. At a spread of σ = 0.3 key, key errors fall from 13.9% to 7.1% (EN) and from 14.9% to
+  9.7% (KO).
 
 ---
 

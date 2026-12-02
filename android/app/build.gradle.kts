@@ -66,7 +66,7 @@ val buildEngine by tasks.registering {
 // JA's conversion data with its licence (engine/data), as assets, read at start.
 val dataDir = layout.buildDirectory.dir("generated/engine-data").get().asFile
 val copyData by tasks.registering(Sync::class) {
-    from(engineDir.resolve("data")) { include("kanji.bin", "LICENSE-mozc.txt") }
+    from(engineDir.resolve("data")) { include("kanji.bin", "LICENSE-mozc.txt", "LICENSE-corpora.txt") }
     into(dataDir)
 }
 android.sourceSets.getByName("main").assets.srcDir(dataDir)

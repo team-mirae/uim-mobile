@@ -10,6 +10,8 @@ class Engine {
     class Key(
         val kind: String, val width: Float, val label: String, val corner: String,
         val legends: List<String>, val flags: Int,
+        /** Touch bias (SPEC §1.3): ln P(key next) − ln P(likeliest), ≤ 0; null if not modelled. */
+        val bias: Float?,
     ) {
         fun has(flag: Int) = flags and flag != 0
         val flicks get() = legends.any { it.isNotEmpty() } && !has(CARET)
@@ -55,7 +57,7 @@ class Engine {
         rows = str(nativeLayout(h)).split('\n').map { row ->
             row.split('\u001E').map { k ->
                 val f = k.split('\u001F')
-                Key(f[0], f[1].toFloat(), f[2], f[3], f.subList(4, 8), f[8].toInt())
+                Key(f[0], f[1].toFloat(), f[2], f[3], f.subList(4, 8), f[8].toInt(), f.getOrNull(9)?.toFloatOrNull())
             }
         }
         candidates = (0 until nativeCandidateCount(h)).map { str(nativeCandidateAt(h, it)) }

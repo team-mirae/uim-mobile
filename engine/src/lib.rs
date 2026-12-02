@@ -4,6 +4,7 @@
 pub mod ffi;
 pub mod kana;
 pub mod kanji;
+pub mod keyprob;
 pub mod layout;
 
 use jis_korean::{Engine as Korean, Key as K, Mods};
@@ -52,6 +53,8 @@ pub struct Uim {
     kana: String,
     /// The EN narrow MO key is down.
     held: bool,
+    /// Key ids (keyprob) typed since the word began, for the touch biases (SPEC §1.3).
+    typed: Vec<u8>,
     kanji: Option<Arc<kanji::Kanji>>,
     /// JA candidates for `ja_for` (kana, mode): converted once per change, not per query.
     ja_cands: Vec<String>,
@@ -80,6 +83,7 @@ impl Uim {
             ko_english: String::new(),
             kana: String::new(),
             held: false,
+            typed: Vec::new(),
             kanji: None,
             ja_cands: Vec::new(),
             ja_for: (String::new(), Mode::EnLower),
@@ -96,6 +100,38 @@ impl Uim {
 
     fn relayout(&mut self) {
         self.rows = layout::build(&self.view());
+        self.bias();
+    }
+
+    /// The key model and its key set for the current layout: EN narrow and KO narrow only.
+    fn model(&self) -> Option<(&'static keyprob::Model, &'static str)> {
+        if self.wide || self.sym > 0 {
+            return None;
+        }
+        match self.mode {
+            Mode::EnLower | Mode::EnUpper => keyprob::en().map(|m| (m, keyprob::EN_KEYS)),
+            Mode::Ko => keyprob::ko().map(|m| (m, keyprob::KO_KEYS)),
+            _ => None,
+        }
+    }
+
+    fn key_id(&self, k: &KeyDef) -> Option<u8> {
+        let (_, keys) = self.model()?;
+        if k.kind != layout::Kind::Char {
+            return None;
+        }
+        keyprob::key_id(keys, &k.label)
+    }
+
+    /// Sets each modelled key's bias (SPEC §1.3) from the keys typed so far.
+    fn bias(&mut self) {
+        let Some((m, _)) = self.model() else { return };
+        let p = m.next(&self.typed);
+        let ids: Vec<Option<u8>> = self.rows.iter().flatten().map(|k| self.key_id(k)).collect();
+        let b = keyprob::biases(&p, &ids);
+        for (k, b) in self.rows.iter_mut().flatten().zip(b) {
+            k.bias = b;
+        }
     }
 
     pub fn rows(&self) -> &[Vec<KeyDef>] {
@@ -120,6 +156,7 @@ impl Uim {
         if wide != self.wide {
             self.wide = wide;
             self.shift = 0;
+            self.typed.clear();
             self.relayout();
         }
     }
@@ -155,8 +192,23 @@ impl Uim {
             let a = k.act(dir);
             if *a == Act::None && dir != layout::TAP { Act::None } else { a.clone() }
         });
+        let id = self.rows.get(row).and_then(|r| r.get(col)).and_then(|k| self.key_id(k)).filter(|_| dir == layout::TAP);
+        let composing = !self.ko_preedit.is_empty();
         if let Some(act) = act {
+            let backspace = act == Act::Backspace;
+            let none = act == Act::None;
             self.act(act);
+            // The word so far: a modelled key adds to it; Backspace takes a key off (in KO, only
+            // inside the syllable being composed); a key that does nothing leaves it; anything
+            // else ends it.
+            match id {
+                Some(id) => self.typed.push(id),
+                None if backspace && (self.mode != Mode::Ko || composing) => {
+                    self.typed.pop();
+                }
+                None if none => {}
+                None => self.typed.clear(),
+            }
         }
         self.finish();
         &self.out
@@ -173,6 +225,7 @@ impl Uim {
     /// Dragging the caret key (JA narrow ・) by `steps` characters.
     pub fn drag(&mut self, steps: i32) -> &Output {
         self.begin();
+        self.typed.clear();
         self.commit_composition();
         self.out.action = Action::Cursor;
         self.out.arg = steps;
@@ -183,6 +236,7 @@ impl Uim {
     /// The candidate at `index` on the bar.
     pub fn candidate(&mut self, index: usize) -> &Output {
         self.begin();
+        self.typed.clear();
         let cands = self.candidates();
         if let Some(c) = cands.get(index).cloned() {
             match self.mode {
@@ -206,6 +260,7 @@ impl Uim {
     /// Commits everything composing (focus loss, cursor moved by the user).
     pub fn flush(&mut self) -> &Output {
         self.begin();
+        self.typed.clear();
         self.commit_composition();
         self.finish();
         &self.out
@@ -553,6 +608,31 @@ mod tests {
         assert_eq!(u.candidates()[0], "グア");
         let o = u.candidate(1).clone();
         assert_eq!(o.commit, "ぐあ");
+    }
+
+    #[test]
+    fn touch_bias() {
+        let mut u = Uim::new();
+        let bias = |u: &Uim, l: &str| {
+            let (r, c) = find(u, l);
+            u.rows()[r][c].bias
+        };
+        assert_eq!(bias(&u, "1"), None);
+        tap(&mut u, "t");
+        tap(&mut u, "h");
+        assert_eq!(bias(&u, "e"), Some(0.0));
+        assert!(bias(&u, "z").unwrap() < -2.0);
+        // Backspace takes the h off: after t, h is likely again.
+        tap(&mut u, "⌫");
+        assert!(bias(&u, "h").unwrap() > -0.5);
+        // Space ends the word.
+        tap(&mut u, "space");
+        assert!(u.typed.is_empty());
+        mode_tap(&mut u, "한");
+        tap(&mut u, "ㄱ");
+        assert!(bias(&u, "ㅏ").unwrap() > bias(&u, "ㅋ").unwrap());
+        u.set_wide(true);
+        assert!(u.rows().iter().flatten().all(|k| k.bias.is_none()));
     }
 
     #[test]

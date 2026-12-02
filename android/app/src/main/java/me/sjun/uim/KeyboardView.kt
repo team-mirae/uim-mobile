@@ -198,18 +198,34 @@ class KeyboardView(
 
     // ---- touch
 
-    /** The key a touch belongs to: the one containing it, else the nearest centre (no dead zones). */
+    /**
+     * The key a touch belongs to: the one containing it, else the nearest centre (no dead zones).
+     * If that key has a bias (SPEC §1.3), the touch goes to the biased key that scores best:
+     * −(dx/w)² − (dy/h)² + BETA·bias, so likely keys reach a little into unlikely neighbours.
+     */
     private fun hit(x: Float, y: Float): Pair<Int, Int>? {
         var best: Pair<Int, Int>? = null
         var bestD = Float.MAX_VALUE
-        for ((r, row) in rects.withIndex()) for ((c, rect) in row.withIndex()) {
+        rows@ for ((r, row) in rects.withIndex()) for ((c, rect) in row.withIndex()) {
             val k = engine.rows.getOrNull(r)?.getOrNull(c) ?: continue
             if (k.kind == "rsv") continue
-            if (rect.contains(x, y)) return r to c
+            if (rect.contains(x, y)) { best = r to c; break@rows }
             val d = hypot(rect.centerX() - x, rect.centerY() - y)
             if (d < bestD) { bestD = d; best = r to c }
         }
-        return best
+        val plain = best ?: return null
+        if (engine.rows.getOrNull(plain.first)?.getOrNull(plain.second)?.bias == null) return plain
+        var top = plain
+        var topScore = Float.NEGATIVE_INFINITY
+        for ((r, row) in rects.withIndex()) for ((c, rect) in row.withIndex()) {
+            val bias = engine.rows.getOrNull(r)?.getOrNull(c)?.bias ?: continue
+            // Key pitch (gaps included), so neighbours' centres are one unit apart.
+            val w = rect.width() + gap; val h = rect.height() + gap
+            val dx = (x - rect.centerX()) / w; val dy = (y - rect.centerY()) / h
+            val score = -(dx * dx) - (dy * dy) + BETA * bias
+            if (score > topScore) { topScore = score; top = r to c }
+        }
+        return top
     }
 
     private fun key(t: Touch) = engine.rows.getOrNull(t.row)?.getOrNull(t.col)
@@ -460,5 +476,7 @@ class KeyboardView(
         /** How close to the screen edge a finger's reported centre can get (measured on a Fold7). */
         const val EDGE_DEAD_DP = 20f
         const val SLOTS = 4
+        /** Weight of a key's bias in hit-testing (SPEC §1.3; engine/examples/touch_eval.rs). */
+        const val BETA = 0.15f
     }
 }

@@ -83,6 +83,9 @@ pub struct KeyDef {
     /// Tap, N, E, S, W.
     pub acts: [Act; 5],
     pub flags: u32,
+    /// Touch bias (SPEC §1.3): ln P(this key next) − ln P(likeliest key), in [−4, 0]. None: the
+    /// key takes no part in biased hit-testing.
+    pub bias: Option<f32>,
 }
 
 impl KeyDef {
@@ -95,6 +98,7 @@ impl KeyDef {
             legends: Default::default(),
             acts: [tap, Act::None, Act::None, Act::None, Act::None],
             flags: 0,
+            bias: None,
         }
     }
     fn w(mut self, w: f32) -> Self {
@@ -422,7 +426,7 @@ fn symbols(page: u8) -> Vec<Vec<KeyDef>> {
 }
 
 /// The layout as text for the shell: rows by '\n', keys by 0x1E, fields by 0x1F:
-/// kind, width, label, corner, legend N, E, S, W, flags.
+/// kind, width, label, corner, legend N, E, S, W, flags, bias (empty: none).
 pub fn serialize(rows: &[Vec<KeyDef>]) -> String {
     let mut out = String::new();
     for (r, row) in rows.iter().enumerate() {
@@ -450,6 +454,7 @@ pub fn serialize(rows: &[Vec<KeyDef>]) -> String {
                 k.legends[2].clone(),
                 k.legends[3].clone(),
                 k.flags.to_string(),
+                k.bias.map(|b| format!("{b:.3}")).unwrap_or_default(),
             ];
             out.push_str(&fields.join("\u{1F}"));
         }

@@ -28,14 +28,6 @@ fn refresh(h: &mut UimHandle) {
     h.candidates = h.uim.candidates();
 }
 
-unsafe fn text(ptr: *const u8, len: usize) -> String {
-    if ptr.is_null() {
-        return String::new();
-    }
-    // SAFETY: the caller passes len readable bytes.
-    String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(ptr, len) }).into_owned()
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn uim_new() -> *mut UimHandle {
     let mut h = UimHandle { uim: Uim::new(), layout: String::new(), candidates: Vec::new() };
@@ -67,33 +59,6 @@ pub extern "C" fn uim_set_bottom(h: *mut UimHandle, bottom: u32) {
         h.uim.set_bottom(bottom as u8);
         refresh(h)
     })
-}
-
-/// # Safety
-/// `ptr` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn uim_load_words(h: *mut UimHandle, ptr: *const u8, len: usize) {
-    // SAFETY: per the contract above.
-    let t = unsafe { text(ptr, len) };
-    with(h, (), |h| h.uim.load_words(&t))
-}
-
-/// # Safety
-/// `ptr` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn uim_load_bigrams(h: *mut UimHandle, ptr: *const u8, len: usize) {
-    // SAFETY: per the contract above.
-    let t = unsafe { text(ptr, len) };
-    with(h, (), |h| h.uim.load_bigrams(&t))
-}
-
-/// # Safety
-/// `ptr` must point to `len` readable bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn uim_load_acronyms(h: *mut UimHandle, ptr: *const u8, len: usize) {
-    // SAFETY: per the contract above.
-    let t = unsafe { text(ptr, len) };
-    with(h, (), |h| h.uim.load_acronyms(&t))
 }
 
 #[unsafe(no_mangle)]

@@ -36,17 +36,14 @@ class SetupActivity : Activity() {
 
         col.addView(text("Bottom row", 18f))
         val names = listOf(
-            "Idempotent, KO priority (default)  S E A a ␣ 한 ひ カ ↵",
-            "Idempotent, JA priority  S E A a ␣ ひ カ 한 ↵",
+            "Idempotent, KO priority (default)  S A a ␣ 한 ひ カ ↵",
+            "Idempotent, JA priority  S A a ␣ ひ カ 한 ↵",
             "Cycle, A  한A1 あA1 A ␣ ↵",
             "Cycle, a  한A1 あA1 a ␣ ↵",
-            "Cycle, E  한A1 あA1 E ␣ ↵",
-            "E-shift, KO priority  S E⇧ , ␣ 한 ひ カ ↵",
-            "E-shift, JA priority  S E⇧ , ␣ ひ カ 한 ↵",
         )
         val group = RadioGroup(this)
         names.forEachIndexed { i, n -> group.addView(RadioButton(this).apply { id = 1000 + i; text = n }) }
-        group.check(1000 + prefs.getInt(UimInputService.BOTTOM_KEY, 0))
+        group.check(1000 + (prefs.getInt(UimInputService.BOTTOM_KEY, 0).takeIf { it in names.indices } ?: 0))
         group.setOnCheckedChangeListener { _, id -> prefs.edit().putInt(UimInputService.BOTTOM_KEY, id - 1000).apply() }
         col.addView(group)
 

@@ -14,10 +14,6 @@ UimHandle *uim_new(void);
 void uim_free(UimHandle *h);
 void uim_set_wide(UimHandle *h, uint32_t wide);
 void uim_set_bottom(UimHandle *h, uint32_t bottom);
-void uim_load_words(UimHandle *h, const uint8_t *ptr, size_t len);
-void uim_load_bigrams(UimHandle *h, const uint8_t *ptr, size_t len);
-/* After uim_load_words: data/en-acronyms.txt (all caps ranks these first). */
-void uim_load_acronyms(UimHandle *h, const uint8_t *ptr, size_t len);
 /* JA conversion data (data/kanji.bin): parse once, off the UI thread (NULL if malformed), give it
  * to engines, then free the host's reference. Engines keep their own. */
 const UimKanji *uim_kanji_new(const uint8_t *ptr, size_t len);

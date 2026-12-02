@@ -63,11 +63,10 @@ val buildEngine by tasks.registering {
     }
 }
 
-// EN predictive's word list and bigrams, and JA's conversion data with its licence (engine/data),
-// as assets, read at start.
+// JA's conversion data with its licence (engine/data), as assets, read at start.
 val dataDir = layout.buildDirectory.dir("generated/engine-data").get().asFile
-val copyData by tasks.registering(Copy::class) {
-    from(engineDir.resolve("data")) { include("en-words.txt", "en-bigrams.txt", "en-acronyms.txt", "LICENSE-scowl.txt", "kanji.bin", "LICENSE-mozc.txt") }
+val copyData by tasks.registering(Sync::class) {
+    from(engineDir.resolve("data")) { include("kanji.bin", "LICENSE-mozc.txt") }
     into(dataDir)
 }
 android.sourceSets.getByName("main").assets.srcDir(dataDir)

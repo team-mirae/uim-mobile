@@ -107,7 +107,7 @@ class KeyboardView(
         var caret = false
         var caretSent = 0
         var candidate = -1
-        /** A HOLD key (E/⇧): down; `used` once another key went down meanwhile (then no tap). */
+        /** A HOLD key (EN narrow MO): down; `used` once another key went down meanwhile (then no tap). */
         var hold = false
         var used = false
     }

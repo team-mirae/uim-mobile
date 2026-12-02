@@ -26,9 +26,6 @@ class Engine {
 
     fun setWide(wide: Boolean) { nativeSetWide(h, wide); reload() }
     fun setBottom(b: Int) { nativeSetBottom(h, b); reload() }
-    fun loadWords(data: ByteArray) = nativeLoadWords(h, data)
-    fun loadBigrams(data: ByteArray) = nativeLoadBigrams(h, data)
-    fun loadAcronyms(data: ByteArray) = nativeLoadAcronyms(h, data)
 
     /** Gives the engine JA's converter, parsed by [Kanji.parse]; the engine keeps its own reference. */
     fun setKanji(kanji: Kanji) { nativeSetKanji(h, kanji.handle); reload() }
@@ -83,9 +80,6 @@ class Engine {
         @JvmStatic private external fun nativeFree(h: Long)
         @JvmStatic private external fun nativeSetWide(h: Long, wide: Boolean)
         @JvmStatic private external fun nativeSetBottom(h: Long, b: Int)
-        @JvmStatic private external fun nativeLoadWords(h: Long, d: ByteArray)
-        @JvmStatic private external fun nativeLoadBigrams(h: Long, d: ByteArray)
-        @JvmStatic private external fun nativeLoadAcronyms(h: Long, d: ByteArray)
         @JvmStatic private external fun nativeKanjiNew(d: ByteArray): Long
         @JvmStatic private external fun nativeKanjiFree(k: Long)
         @JvmStatic private external fun nativeSetKanji(h: Long, k: Long)

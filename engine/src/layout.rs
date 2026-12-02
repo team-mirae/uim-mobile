@@ -4,7 +4,6 @@
 use jis_korean::{Key as K, Layout as JkLayout, output};
 
 use crate::kana::to_katakana;
-use crate::predict::GROUPS;
 
 /// Flick directions. 0 is a tap.
 pub const TAP: usize = 0;
@@ -17,7 +16,6 @@ pub const W: usize = 4;
 pub enum Mode {
     EnLower,
     EnUpper,
-    EnPred,
     Ko,
     JaHira,
     JaKata,
@@ -34,8 +32,6 @@ pub enum Act {
     Kana(String),
     Dakuten,
     Handakuten,
-    /// An EN predictive key (index into GROUPS).
-    EKey(u8),
     Mode(Mode),
     Sym,
     CycKo,
@@ -44,9 +40,6 @@ pub enum Act {
     ToggleTo(Mode),
     Caps,
     Shift,
-    /// The E/⇧ key in EN predictive (SPEC §1.2, E-shift rows): the next letter upper case, once.
-    /// Holding it types upper case while held (the shell reports the hold, [`HOLD`]).
-    EShift,
     Copy,
     Paste,
     Backspace,
@@ -144,12 +137,12 @@ pub struct View {
     pub shift: u8,
     pub wide: bool,
     pub bottom: u8,
-    /// The E/⇧ key is held (E-shift rows).
+    /// The EN narrow MO key is held: the other case while held.
     pub held: bool,
 }
 
-/// The number of bottom rows (SPEC §1.2): 0–4, then the two E-shift rows.
-pub const BOTTOM_ROWS: u8 = 7;
+/// The number of bottom rows (SPEC §1.2).
+pub const BOTTOM_ROWS: u8 = 4;
 
 pub fn build(v: &View) -> Vec<Vec<KeyDef>> {
     let mut rows = vec![top()];
@@ -158,8 +151,7 @@ pub fn build(v: &View) -> Vec<Vec<KeyDef>> {
     } else {
         match v.mode {
             Mode::EnLower | Mode::EnUpper if v.wide => en_wide(v.mode == Mode::EnUpper),
-            Mode::EnLower | Mode::EnUpper => en_narrow(v.mode == Mode::EnUpper),
-            Mode::EnPred => en_pred(),
+            Mode::EnLower | Mode::EnUpper => en_narrow(v.mode == Mode::EnUpper, v.held),
             Mode::Ko if v.wide => ko_wide(v.shift),
             Mode::Ko => ko_narrow(),
             Mode::JaHira | Mode::JaKata if v.wide => ja_wide(v.mode == Mode::JaKata, v.shift),
@@ -185,41 +177,20 @@ fn bottom(v: &View) -> Vec<KeyDef> {
     let sym = v.sym > 0;
     let lit = |want: Mode| !sym && m == want;
     let s = mode_key(if sym { if v.sym == 1 { "S1" } else { "S2" } } else { "S" }, Act::Sym).on(sym);
-    let e = mode_key("E", Act::Mode(Mode::EnPred)).on(lit(Mode::EnPred));
     let a_up = mode_key("A", Act::Mode(Mode::EnUpper)).on(lit(Mode::EnUpper));
     let a_lo = mode_key("a", Act::Mode(Mode::EnLower)).on(lit(Mode::EnLower));
     let ko = mode_key("한", Act::Mode(Mode::Ko)).on(lit(Mode::Ko));
     let hi = mode_key("ひ", Act::Mode(Mode::JaHira)).on(lit(Mode::JaHira));
     let ka = mode_key("カ", Act::Mode(Mode::JaKata)).on(lit(Mode::JaKata));
-    let space = func("space", Act::Space, 0).w(3.0);
+    let space = func("space", Act::Space, 0).w(4.0);
     let enter = func("⏎", Act::Enter, ICON_ENTER).w(3.0);
     let cyc_ko = mode_key("한A1", Act::CycKo).w(1.5).on(lit(Mode::Ko));
     let cyc_ja = mode_key("あA1", Act::CycJa).w(1.5).on(lit(Mode::JaHira) || lit(Mode::JaKata));
-    // E-shift rows: E enters EN predictive; there, it's ⇧ (tap: next letter upper case; hold:
-    // upper case while held). No A, a or caps lock.
-    let e_shift = || {
-        if m == Mode::EnPred && !sym {
-            func("⇧", Act::EShift, ICON_SHIFT | HOLD).w(1.5).on(v.shift == 1 || v.held)
-        } else {
-            mode_key("E", Act::Mode(Mode::EnPred)).w(1.5)
-        }
-    };
-    let comma = || {
-        let mut k = text(",").w(1.5);
-        k.acts[N] = Act::Text("-".into());
-        k.acts[E] = Act::Text(".".into());
-        k.acts[W] = Act::Text("@".into());
-        k.legends = ["-".into(), ".".into(), String::new(), "@".into()];
-        k
-    };
     match v.bottom {
-        5 => vec![s, e_shift(), comma(), space, ko, hi, ka, enter],
-        6 => vec![s, e_shift(), comma(), space, hi, ka, ko, enter],
-        1 => vec![s, e, a_up, a_lo, space, hi, ka, ko, enter],
+        1 => vec![s, a_up, a_lo, space, hi, ka, ko, enter],
         2 => vec![cyc_ko, cyc_ja, mode_key("A", Act::ToggleTo(Mode::EnUpper)).on(lit(Mode::EnUpper)), space.w(6.0), enter],
         3 => vec![cyc_ko, cyc_ja, mode_key("a", Act::ToggleTo(Mode::EnLower)).on(lit(Mode::EnLower)), space.w(6.0), enter],
-        4 => vec![cyc_ko, cyc_ja, e, space.w(6.0), enter],
-        _ => vec![s, e, a_up, a_lo, space, ko, hi, ka, enter],
+        _ => vec![s, a_up, a_lo, space, ko, hi, ka, enter],
     }
 }
 
@@ -239,38 +210,18 @@ fn en_wide(upper: bool) -> Vec<Vec<KeyDef>> {
     ]
 }
 
-fn en_narrow(upper: bool) -> Vec<Vec<KeyDef>> {
-    let other = |s: &str| text(s).flag(OTHER);
-    if upper {
-        vec![
-            [vec![other("e"), other("t")], texts("K L I O P")].concat(),
-            texts("Q W E R T Y U"),
-            texts("A S D F G H J"),
-            texts("Z X C V B N M"),
-        ]
-    } else {
-        vec![
-            [vec![other("T"), other("A")], texts("k l i o p")].concat(),
-            texts("q w e r t y u"),
-            texts("a s d f g h j"),
-            texts("z x c v b n m"),
-        ]
-    }
-}
-
-// ---- EN predictive (§3.3)
-
-fn en_pred() -> Vec<Vec<KeyDef>> {
-    GROUPS
-        .chunks(5)
-        .enumerate()
-        .map(|(r, row)| {
-            row.iter()
-                .enumerate()
-                .map(|(c, g)| KeyDef::new(Kind::Char, &g.to_uppercase(), Act::EKey((r * 5 + c) as u8)))
-                .collect()
-        })
-        .collect()
+/// 10 × 4. `upper` is the mode; `held`, the MO key held: the other case while held.
+fn en_narrow(upper: bool, held: bool) -> Vec<Vec<KeyDef>> {
+    let shown = upper != held;
+    let letters = |s: &str| if shown { s.to_uppercase() } else { s.to_string() };
+    // MO(lower) in upper case, MO(upper) in lower case: a momentary layer, nothing on a tap.
+    let mo = func(if upper { "abc" } else { "ABC" }, Act::None, HOLD).on(held);
+    vec![
+        texts("1 2 3 4 5 6 7 8 9 0"),
+        texts(&letters("q w e r t y u i o p")),
+        [texts(&letters("a s d f g h j k l")), texts(if shown { "!" } else { "?" })].concat(),
+        [vec![mo], texts(&letters("z x c v b n m")), texts(", .")].concat(),
+    ]
 }
 
 // ---- KO wide (§4.1): Mode A on the 12 × 4 grid
@@ -318,11 +269,24 @@ fn ko_wide(shift: u8) -> Vec<Vec<KeyDef>> {
     rows
 }
 
-// ---- KO narrow (§4.2): 8 × 4, flicks
+// ---- KO narrow (§4.2): 10 × 4, one jamo per key
 
-fn vowel_keys(v: char) -> Vec<(K, bool)> {
+fn ko_jamo(j: char) -> Vec<(K, bool)> {
     let k = |k: K| vec![(k, false)];
-    match v {
+    match j {
+        'ㅃ' => k(K::Digit1),
+        'ㅉ' => k(K::Digit2),
+        'ㄸ' => k(K::Digit3),
+        'ㄲ' => k(K::Digit4),
+        'ㅆ' => k(K::Digit5),
+        'ㅝ' => k(K::Digit7),
+        'ㅢ' => k(K::Digit9),
+        'ㅘ' => k(K::Digit0),
+        'ㅂ' => k(K::KeyQ),
+        'ㅈ' => k(K::KeyW),
+        'ㄷ' => k(K::KeyE),
+        'ㄱ' => k(K::KeyR),
+        'ㅅ' => k(K::KeyT),
         'ㅛ' => k(K::KeyY),
         'ㅕ' => k(K::KeyU),
         'ㅑ' => k(K::KeyI),
@@ -330,63 +294,41 @@ fn vowel_keys(v: char) -> Vec<(K, bool)> {
         'ㅔ' => k(K::KeyP),
         'ㅒ' => vec![(K::KeyO, true)],
         'ㅖ' => vec![(K::KeyP, true)],
+        'ㅁ' => k(K::KeyA),
+        'ㄴ' => k(K::KeyS),
+        'ㅇ' => k(K::KeyD),
+        'ㄹ' => k(K::KeyF),
+        'ㅎ' => k(K::KeyG),
         'ㅗ' => k(K::KeyH),
         'ㅓ' => k(K::KeyJ),
         'ㅏ' => k(K::KeyK),
         'ㅣ' => k(K::KeyL),
+        'ㅋ' => k(K::KeyZ),
+        'ㅌ' => k(K::KeyX),
+        'ㅊ' => k(K::KeyC),
+        'ㅍ' => k(K::KeyV),
         'ㅠ' => k(K::KeyB),
         'ㅜ' => k(K::KeyN),
         'ㅡ' => k(K::KeyM),
-        'ㅟ' => k(K::Digit6),
-        'ㅝ' => k(K::Digit7),
-        'ㅚ' => k(K::Digit8),
-        'ㅢ' => k(K::Digit9),
-        'ㅘ' => k(K::Digit0),
         'ㅙ' => vec![(K::KeyH, false), (K::KeyO, false)],
-        'ㅞ' => vec![(K::KeyN, false), (K::KeyP, false)],
         _ => Vec::new(),
     }
 }
 
-fn consonant(label: &str, key: K) -> KeyDef {
-    let with = |v: char| [vec![(key, false)], vowel_keys(v)].concat();
-    let mut d = KeyDef::new(Kind::Char, label, Act::Ko(vec![(key, false)]));
-    d.acts[N] = Act::Ko(with('ㅗ'));
-    d.acts[E] = Act::Ko(with('ㅏ'));
-    d.acts[S] = Act::Ko(with('ㅜ'));
-    d.acts[W] = Act::Ko(with('ㅓ'));
-    d.legends = ["ㅗ".into(), "ㅏ".into(), "ㅜ".into(), "ㅓ".into()];
-    d
-}
-
-/// A vowel key: "C N E S W", "-" for nothing.
-fn vowel(spec: &str) -> KeyDef {
-    let parts: Vec<&str> = spec.split(' ').collect();
-    let act = |p: &str| match p.chars().next() {
-        Some('-') | None => Act::None,
-        Some('#') => Act::Text("#".into()),
-        Some(c) => Act::Ko(vowel_keys(c)),
-    };
-    let mut d = KeyDef::new(Kind::Char, parts[0], act(parts[0]));
-    for (i, dir) in [N, E, S, W].into_iter().enumerate() {
-        let p = parts.get(i + 1).copied().unwrap_or("-");
-        d.acts[dir] = act(p);
-        d.legends[dir - 1] = if p == "-" { String::new() } else { p.to_string() };
-    }
-    d
-}
-
 fn ko_narrow() -> Vec<Vec<KeyDef>> {
-    let c = |row: &[(&str, K)]| row.iter().map(|&(l, k)| consonant(l, k)).collect::<Vec<_>>();
+    let row = |s: &str| {
+        s.split(' ')
+            .map(|l| {
+                let keys = ko_jamo(l.chars().next().unwrap());
+                if keys.is_empty() { text(l) } else { KeyDef::new(Kind::Char, l, Act::Ko(keys)) }
+            })
+            .collect::<Vec<_>>()
+    };
     vec![
-        [c(&[("ㅃ", K::Digit1), ("ㅉ", K::Digit2), ("ㄸ", K::Digit3), ("ㄲ", K::Digit4), ("ㅆ", K::Digit5)]),
-            vec![vowel("ㅢ ㅡ ㅣ ㅡ ㅣ"), vowel("ㅙ ㅗ ㅐ ㅜ -"), vowel("ㅞ ㅗ ㅔ ㅜ -")]].concat(),
-        [c(&[("ㅂ", K::KeyQ), ("ㅈ", K::KeyW), ("ㄷ", K::KeyE), ("ㄱ", K::KeyR), ("ㅅ", K::KeyT)]),
-            vec![vowel("ㅚ ㅗ ㅣ ㅟ -"), vowel("ㅟ ㅚ ㅣ ㅜ -"), vowel("ㅣ ㅡ ㅏ ㅡ ㅓ")]].concat(),
-        [c(&[("ㅁ", K::KeyA), ("ㄴ", K::KeyS), ("ㅇ", K::KeyD), ("ㄹ", K::KeyF), ("ㅎ", K::KeyG)]),
-            vec![vowel("ㅡ ㅗ ㅣ ㅜ ㅣ"), vowel("ㅏ ㅘ ㅐ - ㅐ"), vowel("ㅓ - ㅔ ㅝ ㅔ")]].concat(),
-        [c(&[("ㅋ", K::KeyZ), ("ㅌ", K::KeyX), ("ㅊ", K::KeyC), ("ㅍ", K::KeyV)]),
-            vec![vowel("ㅘ ㅗ ㅏ ㅜ ㅓ"), vowel("# ㅛ ㅑ ㅠ ㅕ"), vowel("ㅒ - - - -"), vowel("ㅖ - - - -")]].concat(),
+        row("ㅃ ㅉ ㄸ ㄲ ㅆ ㅢ ㅝ ㅘ ㅒ ㅖ"),
+        row("ㅂ ㅈ ㄷ ㄱ ㅅ ㅛ ㅕ ㅑ ㅐ ㅔ"),
+        row("ㅁ ㄴ ㅇ ㄹ ㅎ ㅗ ㅓ ㅏ ㅣ ㅙ"),
+        row("ㅋ ㅌ ㅊ ㅍ ㅠ ㅜ ㅡ , . ?"),
     ]
 }
 

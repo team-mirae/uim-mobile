@@ -24,19 +24,8 @@ class UimInputService : InputMethodService() {
     override fun onCreate() {
         super.onCreate()
         engine = Engine()
-        // EN predictive's word list (SPEC §3.3) and JA's kana-kanji converter (SPEC §6), read and
-        // parsed off the main thread.
+        // JA's kana-kanji converter (SPEC §6), read and parsed off the main thread.
         Thread {
-            val words = assets.open("en-words.txt").use { it.readBytes() }
-            val bigrams = assets.open("en-bigrams.txt").use { it.readBytes() }
-            val acronyms = assets.open("en-acronyms.txt").use { it.readBytes() }
-            handler.post {
-                if (!destroyed) {
-                    engine.loadWords(words)
-                    engine.loadBigrams(bigrams)
-                    engine.loadAcronyms(acronyms)
-                }
-            }
             val kanji = Engine.Kanji.parse(assets.open("kanji.bin").use { it.readBytes() })
             handler.post {
                 if (!destroyed && kanji != null) {

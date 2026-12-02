@@ -5,11 +5,9 @@ pub mod ffi;
 pub mod kana;
 pub mod kanji;
 pub mod layout;
-pub mod predict;
 
 use jis_korean::{Engine as Korean, Key as K, Mods};
 use layout::{Act, KeyDef, Mode, View};
-use predict::Dict;
 use std::sync::Arc;
 
 /// The bar's slots (SPEC §6): JA asks the converter for a few more, to fill them after dropping
@@ -52,12 +50,8 @@ pub struct Uim {
     ko_preedit: String,
     ko_english: String,
     kana: String,
-    eseq: Vec<u8>,
-    /// Per typed EN predictive key: upper case (E/⇧ tapped before it, or held).
-    eupper: Vec<bool>,
+    /// The EN narrow MO key is down.
     held: bool,
-    prev_word: String,
-    dict: Dict,
     kanji: Option<Arc<kanji::Kanji>>,
     /// JA candidates for `ja_for` (kana, mode): converted once per change, not per query.
     ja_cands: Vec<String>,
@@ -85,11 +79,7 @@ impl Uim {
             ko_preedit: String::new(),
             ko_english: String::new(),
             kana: String::new(),
-            eseq: Vec::new(),
-            eupper: Vec::new(),
             held: false,
-            prev_word: String::new(),
-            dict: Dict::default(),
             kanji: None,
             ja_cands: Vec::new(),
             ja_for: (String::new(), Mode::EnLower),
@@ -139,19 +129,6 @@ impl Uim {
         self.relayout();
     }
 
-    pub fn load_words(&mut self, text: &str) {
-        self.dict = Dict::load_words(text);
-    }
-
-    pub fn load_bigrams(&mut self, text: &str) {
-        self.dict.load_bigrams(text);
-    }
-
-    /// After [`Self::load_words`]: the words usually written in all caps (`data/en-acronyms.txt`).
-    pub fn load_acronyms(&mut self, text: &str) {
-        self.dict.load_acronyms(text);
-    }
-
     /// JA's kana-kanji converter (`data/kanji.bin`, parsed by the host once, off the UI thread).
     pub fn set_kanji(&mut self, kanji: Option<Arc<kanji::Kanji>>) {
         self.kanji = kanji;
@@ -193,24 +170,6 @@ impl Uim {
         &self.out
     }
 
-    /// Everything typed in EN predictive was upper case (2+ letters): acronyms rank first and
-    /// words show in all caps. Anything else is "not all caps" and ranks as lower case.
-    fn all_caps(&self) -> bool {
-        self.eupper.len() >= 2 && self.eupper.iter().all(|&u| u)
-    }
-
-    /// `word` as typed: all caps if [`Self::all_caps`], else the letters typed in upper case
-    /// (E/⇧) upper-cased, position by position.
-    fn cased(&self, word: &str) -> String {
-        if self.all_caps() {
-            return word.to_uppercase();
-        }
-        word.chars()
-            .enumerate()
-            .map(|(i, c)| if self.eupper.get(i).copied().unwrap_or(false) { c.to_uppercase().collect() } else { c.to_string() })
-            .collect()
-    }
-
     /// Dragging the caret key (JA narrow ・) by `steps` characters.
     pub fn drag(&mut self, steps: i32) -> &Output {
         self.begin();
@@ -237,13 +196,6 @@ impl Uim {
                     self.kana.clear();
                     self.out.commit.push_str(&c);
                 }
-                Mode::EnPred => {
-                    self.eseq.clear();
-                    self.eupper.clear();
-                    self.out.commit.push_str(&c);
-                    self.out.commit.push(' ');
-                    self.prev_word = c.to_lowercase();
-                }
                 _ => {}
             }
         }
@@ -264,7 +216,6 @@ impl Uim {
         match self.mode {
             Mode::Ko if !self.ko_preedit.is_empty() && !self.ko_english.is_empty() => vec![self.ko_english.clone()],
             Mode::JaHira | Mode::JaKata if !self.kana.is_empty() => self.ja_cands.clone(),
-            Mode::EnPred => self.dict.candidates(&self.eseq, &self.prev_word, 4, self.all_caps()).0.iter().map(|w| self.cased(w)).collect(),
             _ => Vec::new(),
         }
     }
@@ -324,23 +275,8 @@ impl Uim {
         match self.mode {
             Mode::Ko => self.ko_preedit.clone(),
             Mode::JaHira | Mode::JaKata => self.kana.clone(),
-            Mode::EnPred => self.e_preedit(),
             _ => String::new(),
         }
-    }
-
-    fn e_preedit(&self) -> String {
-        if self.eseq.is_empty() {
-            return String::new();
-        }
-        let (cands, n_exact) = self.dict.candidates(&self.eseq, &self.prev_word, 4, self.all_caps());
-        let p = match cands.first() {
-            Some(w) if n_exact > 0 => w.clone(),
-            // A completion: show as many of its letters as were typed.
-            Some(w) => w.chars().take(self.eseq.len()).collect(),
-            None => predict::fallback(&self.eseq),
-        };
-        self.cased(&p)
     }
 
     fn commit_composition(&mut self) {
@@ -354,15 +290,6 @@ impl Uim {
             Mode::JaHira | Mode::JaKata => {
                 let k = std::mem::take(&mut self.kana);
                 self.out.commit.push_str(&k);
-            }
-            Mode::EnPred => {
-                let p = self.e_preedit();
-                if !p.is_empty() {
-                    self.out.commit.push_str(&p);
-                    self.prev_word = p.to_lowercase();
-                }
-                self.eseq.clear();
-                self.eupper.clear();
             }
             _ => {}
         }
@@ -409,14 +336,6 @@ impl Uim {
             }
             Act::Dakuten => kana::apply_mark(&mut self.kana, false),
             Act::Handakuten => kana::apply_mark(&mut self.kana, true),
-            Act::EKey(k) => {
-                self.eseq.push(k);
-                self.eupper.push(self.shift == 1 || self.held);
-                if self.shift == 1 {
-                    self.shift = 0;
-                }
-            }
-            Act::EShift => self.shift = if self.shift == 1 { 0 } else { 1 },
             Act::Mode(m) => self.set_mode(m),
             Act::Sym => {
                 self.commit_composition();
@@ -511,10 +430,6 @@ impl Uim {
             Mode::JaHira | Mode::JaKata if !self.kana.is_empty() => {
                 self.kana.pop();
             }
-            Mode::EnPred if !self.eseq.is_empty() => {
-                self.eseq.pop();
-                self.eupper.pop();
-            }
             _ => self.out.action = Action::Delete,
         }
     }
@@ -523,7 +438,7 @@ impl Uim {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use layout::{E, N, S, TAP, W};
+    use layout::{N, TAP};
     #[allow(unused_imports)]
     use layout::Kind;
 
@@ -559,36 +474,57 @@ mod tests {
     fn english_narrow() {
         let mut u = Uim::new();
         assert_eq!(tap(&mut u, "h").commit, "h");
-        assert_eq!(tap(&mut u, "T").commit, "T"); // other-case key, case unchanged
+        assert_eq!(tap(&mut u, "?").commit, "?");
+        assert_eq!(tap(&mut u, "7").commit, "7");
+        // MO(upper): upper case while held, nothing on a tap.
+        u.hold(true);
+        assert_eq!(tap(&mut u, "Q").commit, "Q");
+        assert_eq!(tap(&mut u, "!").commit, "!");
+        u.hold(false);
+        assert_eq!(tap(&mut u, "q").commit, "q");
+        assert_eq!(tap(&mut u, "ABC").commit, "");
         assert_eq!(u.mode(), Mode::EnLower);
         mode_tap(&mut u, "A");
         assert_eq!(u.mode(), Mode::EnUpper);
         assert_eq!(tap(&mut u, "Q").commit, "Q");
+        // MO(lower).
+        u.hold(true);
+        assert_eq!(tap(&mut u, "q").commit, "q");
+        u.hold(false);
+        for r in &u.rows()[1..5] {
+            assert_eq!(r.len(), 10);
+        }
     }
 
     #[test]
-    fn korean_narrow_flicks() {
+    fn korean_narrow() {
         let mut u = Uim::new();
         mode_tap(&mut u, "한");
-        let o = flick(&mut u, "ㄱ", E);
+        tap(&mut u, "ㄱ");
+        let o = tap(&mut u, "ㅏ");
         assert_eq!(o.preedit, "가");
         let o = tap(&mut u, "ㄴ");
         assert_eq!(o.preedit, "간");
         let o = tap(&mut u, "space");
         assert_eq!(o.commit, "간 ");
-        // ㅙ is two keys inside one gesture.
+        // ㅙ is two keys in one tap.
         tap(&mut u, "ㄷ");
         let o = tap(&mut u, "ㅙ");
         assert_eq!(o.preedit, "돼");
         // Backspace: the unfinished syllable loses its last jamo keystroke.
         let o = tap(&mut u, "⌫");
         assert_eq!(o.preedit, "도");
-        // A consonant flicked S is the consonant + ㅜ.
-        let o = flick(&mut u, "ㄹ", S);
-        assert!(o.preedit.ends_with('루'), "{o:?}");
-        let o = flick(&mut u, "ㅁ", W);
-        assert!(o.preedit.ends_with('머'), "{o:?}");
-        let _ = N;
+        tap(&mut u, "ㅣ");
+        assert_eq!(u.output().preedit, "되");
+        let o = tap(&mut u, "?");
+        assert_eq!(o.commit, "되?");
+        tap(&mut u, "ㅇ");
+        assert_eq!(tap(&mut u, "ㅢ").preedit, "의");
+        tap(&mut u, "ㄸ");
+        assert_eq!(tap(&mut u, "ㅖ").preedit, "의뗴");
+        for r in &u.rows()[1..5] {
+            assert_eq!(r.len(), 10);
+        }
     }
 
     #[test]
@@ -620,64 +556,13 @@ mod tests {
     }
 
     #[test]
-    fn predictive() {
-        let mut u = Uim::new();
-        u.load_words("the\t100\nput\t10\nbut\t50\n");
-        mode_tap(&mut u, "E");
-        assert_eq!(u.mode(), Mode::EnPred);
-        tap(&mut u, "T");
-        tap(&mut u, "H");
-        tap(&mut u, "E");
-        assert_eq!(u.candidates().first().map(String::as_str), Some("the"));
-        let o = tap(&mut u, "space");
-        assert_eq!(o.commit, "the ");
-    }
-
-    #[test]
-    fn e_shift_rows() {
-        for (bottom, order) in [(5, ["한", "ひ", "カ"]), (6, ["ひ", "カ", "한"])] {
+    fn bottom_rows() {
+        for b in 0..layout::BOTTOM_ROWS {
             let mut u = Uim::new();
-            u.load_words("the\t100\nput\t10\nbut\t50\n");
-            u.set_bottom(bottom);
+            u.set_bottom(b);
             let last = u.rows().len() - 1;
-            let labels: Vec<&str> = u.rows()[last].iter().map(|k| k.label.as_str()).collect();
-            assert_eq!(labels, ["S", "E", ",", "space", order[0], order[1], order[2], "⏎"]);
             let widths: f32 = u.rows()[last].iter().map(|k| k.w).sum();
-            assert_eq!(widths, 13.0);
-            // , flicks: E . / W @ / N -.
-            assert_eq!(flick(&mut u, ",", E).commit, ".");
-            assert_eq!(flick(&mut u, ",", W).commit, "@");
-            assert_eq!(flick(&mut u, ",", N).commit, "-");
-            assert_eq!(mode_tap(&mut u, ",").commit, ",");
-            // E enters EN predictive, where the key becomes ⇧.
-            mode_tap(&mut u, "E");
-            assert_eq!(u.mode(), Mode::EnPred);
-            // Tap ⇧: the next letter only is upper case.
-            mode_tap(&mut u, "⇧");
-            tap(&mut u, "T");
-            tap(&mut u, "H");
-            tap(&mut u, "E");
-            assert_eq!(u.output().preedit, "The");
-            assert_eq!(u.candidates().first().map(String::as_str), Some("The"));
-            assert_eq!(mode_tap(&mut u, "space").commit, "The ");
-            // ⇧ twice cancels: no caps lock.
-            mode_tap(&mut u, "⇧");
-            mode_tap(&mut u, "⇧");
-            tap(&mut u, "T");
-            assert_eq!(u.output().preedit, "t");
-            u.flush();
-            // Held: every letter typed meanwhile is upper case.
-            u.hold(true);
-            tap(&mut u, "T");
-            tap(&mut u, "H");
-            tap(&mut u, "E");
-            u.hold(false);
-            assert_eq!(u.output().preedit, "THE");
-            let o = u.candidate(0).clone();
-            assert_eq!(o.commit, "THE ");
-            // Leaving EN predictive: the key is E again.
-            mode_tap(&mut u, order[0]);
-            assert!(u.rows()[last].iter().any(|k| k.label == "E"));
+            assert_eq!(widths, 13.0, "bottom {b}");
         }
     }
 

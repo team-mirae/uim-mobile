@@ -25,9 +25,6 @@ JNIEXPORT jlong JNICALL FN(nativeNew)(JNIEnv *env, jclass cls) { return (jlong)(
 JNIEXPORT void JNICALL FN(nativeFree)(JNIEnv *env, jclass cls, jlong h) { uim_free(H(h)); }
 JNIEXPORT void JNICALL FN(nativeSetWide)(JNIEnv *env, jclass cls, jlong h, jboolean wide) { uim_set_wide(H(h), wide ? 1 : 0); }
 JNIEXPORT void JNICALL FN(nativeSetBottom)(JNIEnv *env, jclass cls, jlong h, jint b) { uim_set_bottom(H(h), (uint32_t)b); }
-JNIEXPORT void JNICALL FN(nativeLoadWords)(JNIEnv *env, jclass cls, jlong h, jbyteArray d) { with_bytes(env, h, d, uim_load_words); }
-JNIEXPORT void JNICALL FN(nativeLoadBigrams)(JNIEnv *env, jclass cls, jlong h, jbyteArray d) { with_bytes(env, h, d, uim_load_bigrams); }
-JNIEXPORT void JNICALL FN(nativeLoadAcronyms)(JNIEnv *env, jclass cls, jlong h, jbyteArray d) { with_bytes(env, h, d, uim_load_acronyms); }
 JNIEXPORT jlong JNICALL FN(nativeKanjiNew)(JNIEnv *env, jclass cls, jbyteArray data) {
   jsize len = (*env)->GetArrayLength(env, data);
   jbyte *ptr = (*env)->GetByteArrayElements(env, data, NULL);

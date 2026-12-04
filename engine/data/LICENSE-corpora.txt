@@ -12,7 +12,18 @@ English (bada's tools/keymodel/cache/lists.tsv):
   part derived from Tatoeba (CC BY 2.0 FR), and Webster's Second New International Dictionary
   (1934, public domain).
 
-Korean (bada's engine/data/ko-words.tsv, word counts only, permissive licences only):
+Korean, casual text (80% of ko-keys.bin's key events; tools/keyprob/README.md):
+- NSMC: Naver sentiment movie corpus v1.0, by Lucy Park. https://github.com/e9t/nsmc. CC0 1.0.
+- Chatbot_data (github.com/songys/Chatbot_data). MIT License.
+- Question_pair (github.com/songys/Question_pair). MIT License.
+- Tatoeba (https://tatoeba.org) Korean sentences. CC BY 2.0 FR.
+- Amazon MASSIVE 1.1, ko-KR (github.com/alexa/massive). Copyright Amazon.com Inc. or its
+  affiliates. CC BY 4.0.
+- FineWeb-2, Korean web text (huggingface.co/datasets/HuggingFaceFW/fineweb-2, data/kor_Hang,
+  test shard), lines in a casual register only. ODC-By 1.0.
+
+Korean, the rest (20%, scaled down), and all of the model before it: bada's
+engine/data/ko-words.tsv, word counts only, permissive licences only:
 
 Running text and word counts
 - Leipzig Corpora Collection, Korean news. CC BY. D. Goldhahn, T. Eckart and U. Quasthoff,
